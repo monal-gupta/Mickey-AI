@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      try {
+        var scheme = localStorage.getItem("mickey-color-scheme");
+        if (scheme === "light" || scheme === "dark" || scheme === "light dark") {
+          document.querySelector('meta[name="color-scheme"]').content = scheme;
+        } else {
+          document.querySelector('meta[name="color-scheme"]').content = "light";
+        }
+      } catch (e) {}
+    </script>
+    <title>MICKEY AI | Your little corner of conversations</title>
+    <meta
+      name="description"
+      content="MICKEY AI is a warm, multilingual AI virtual human companion for natural conversations, study help, and realistic mock interviews."
+    />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23E8DDF7'/%3E%3Ccircle cx='32' cy='32' r='22' fill='%23F7F2EC'/%3E%3Ctext x='32' y='40' text-anchor='middle' font-family='Georgia,serif' font-size='26' font-weight='700' fill='%2340343A'%3EM%3C/text%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

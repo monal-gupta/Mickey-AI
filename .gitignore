@@ -1,0 +1,75 @@
+# Environment files
+.env
+.env.local
+.env.*.local
+backend/.env
+frontend/.env
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+backend/venv/
+backend/.venv/
+venv/
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node / Frontend
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/dist-ssr/
+*.local
+.vite/
+
+# Logs & OS
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editors
+.vscode/*
+!.vscode/extensions.json
+.idea/
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.env
+backend/.env
+*.db
+*.sqlite3
+dist/
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.env
+backend/.env
+*.db
+*.sqlite3
+dist/
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.env
+backend/.env
+*.db
+*.sqlite3
+dist/
