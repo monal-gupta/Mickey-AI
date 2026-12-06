@@ -1,14 +1,26 @@
 """Core configuration for the MICKEY AI FastAPI backend."""
 
 from functools import lru_cache
+import os
 from pathlib import Path
 from typing import List
 
+from dotenv import load_dotenv
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 ROOT_DIR = BACKEND_DIR.parent
+
+
+def load_env_files() -> None:
+    """Ensure .env files in backend/ and project root are loaded reliably."""
+    load_dotenv(BACKEND_DIR / ".env")
+    load_dotenv(ROOT_DIR / ".env")
+    load_dotenv()
+
+
+load_env_files()
 
 
 class Settings(BaseSettings):
@@ -27,7 +39,11 @@ class Settings(BaseSettings):
     )
 
     # API & integration settings (never print or expose secrets)
-    gemini_api_key: str | None = Field(default=None, alias="GEMINI_API_KEY", repr=False)
+    gemini_api_key: str | None = Field(
+        default_factory=lambda: os.getenv("GEMINI_API_KEY"),
+        alias="GEMINI_API_KEY",
+        repr=False,
+    )
     gemini_model: str = Field(default="gemini-3.5-flash-lite", alias="GEMINI_MODEL")
     database_url: str | None = Field(default=None, alias="DATABASE_URL", repr=False)
     sqlite_db_path: str = Field(

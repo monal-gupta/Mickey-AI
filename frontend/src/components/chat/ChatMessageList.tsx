@@ -23,15 +23,17 @@ export function ChatMessageList({
   onSpeakMessage,
   onStopSpeaking,
 }: ChatMessageListProps) {
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!autoScroll) return;
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    if (!autoScroll || !listRef.current) return;
+    // Scroll only the internal log container — never scroll the browser viewport away from the 3D avatar
+    listRef.current.scrollTop = listRef.current.scrollHeight;
   }, [messages.length, isThinking, autoScroll]);
 
   return (
     <div
+      ref={listRef}
       role="log"
       aria-label="Conversation messages"
       aria-live="polite"
@@ -115,7 +117,6 @@ export function ChatMessageList({
         </div>
       )}
 
-      <div ref={bottomRef} />
     </div>
   );
 }

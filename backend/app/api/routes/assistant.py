@@ -1,5 +1,7 @@
 """AI conversation endpoints powered by Gemini with SQLite persistence."""
 
+import traceback
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
@@ -40,6 +42,16 @@ async def chat_with_mickey(payload: ChatMessageRequest) -> ChatMessageResponse:
                 "code": exc.error_code,
                 "message": exc.user_message,
                 "retryable": exc.retryable,
+            },
+        ) from exc
+    except Exception as exc:
+        traceback.print_exc()
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "code": "gemini_error",
+                "message": f"Gemini error: {exc}",
+                "retryable": True,
             },
         ) from exc
 

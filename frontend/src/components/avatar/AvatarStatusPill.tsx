@@ -3,6 +3,7 @@ import type { AvatarActivityState, AvatarExpression, AvatarPersonaMode } from '.
 interface AvatarStatusPillProps {
   state: AvatarActivityState;
   personaMode?: AvatarPersonaMode;
+  isMicMuted?: boolean;
   className?: string;
 }
 
@@ -17,19 +18,19 @@ const STATE_CONFIG: Record<
     dot: 'bg-[#7A6B72]',
   },
   listening: {
-    label: 'Listening',
+    label: 'Listening...',
     interviewerLabel: 'Listening to your answer',
     bg: 'bg-[#DDEBE2] text-[#2B4D38] border-[#B2CEBC]',
     dot: 'bg-[#366B4B] animate-pulse',
   },
   thinking: {
-    label: 'Thinking',
+    label: 'Thinking...',
     interviewerLabel: 'Reviewing response',
     bg: 'bg-[#E8DDF7] text-[#45325E] border-[#CBB8E6]',
     dot: 'bg-[#63488C] animate-pulse',
   },
   speaking: {
-    label: 'Speaking',
+    label: 'Speaking...',
     interviewerLabel: 'Speaking',
     bg: 'bg-[#F5DDE5] text-[#6B2F44] border-[#E0B8C7]',
     dot: 'bg-[#8F3F5B]',
@@ -39,10 +40,16 @@ const STATE_CONFIG: Record<
 export function AvatarStatusPill({
   state,
   personaMode = 'companion',
+  isMicMuted = false,
   className = '',
 }: AvatarStatusPillProps) {
   const cfg = STATE_CONFIG[state];
-  const text = personaMode === 'interviewer' ? cfg.interviewerLabel : cfg.label;
+  const text =
+    state === 'idle' && isMicMuted
+      ? 'Mic Muted'
+      : personaMode === 'interviewer'
+        ? cfg.interviewerLabel
+        : cfg.label;
 
   return (
     <span

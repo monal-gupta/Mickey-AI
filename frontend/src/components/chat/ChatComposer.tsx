@@ -93,7 +93,7 @@ export function ChatComposer({
                   <strong className="font-semibold">Listening:</strong> &ldquo;{interimTranscript}&rdquo;
                 </span>
               ) : (
-                <span>Listening — speak clearly, or click &ldquo;Listening...&rdquo; to finish and send.</span>
+                <span>Hands-free listening — speak naturally; pauses of ~1.3s auto-send to Mickey.</span>
               )}
             </p>
           </div>
@@ -148,7 +148,9 @@ export function ChatComposer({
               isActive={isMicActive}
               onToggle={onToggleMic}
               disabled={isBusy}
-              label={isMicActive ? 'Stop listening and send speech' : 'Start voice input'}
+              label={isMicActive ? 'Mute hands-free microphone' : 'Unmute hands-free microphone'}
+              idleText="Mic Muted"
+              activeText="Hands-Free On"
             />
             <button
               type="submit"

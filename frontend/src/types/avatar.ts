@@ -20,6 +20,20 @@ export interface AvatarLipSyncFrame {
   timestamp: number;
 }
 
+export interface AvatarMorphTargetInfo {
+  index: number;
+  name: string;
+}
+
+export interface AvatarDiagnostics {
+  morphMeshCount: number;
+  morphTargetCount: number;
+  mouthValue: number;
+  autoMouthIndex: number | null;
+  autoBlinkIndex: number | null;
+  morphTargets?: AvatarMorphTargetInfo[];
+}
+
 export interface AvatarIntegrationProps {
   state: AvatarActivityState;
   expression?: AvatarExpression;
@@ -35,9 +49,15 @@ export interface AvatarIntegrationProps {
   lookTarget?: { x: number; y: number } | null;
   enableIdleMotion?: boolean;
   subtitleText?: string;
+  isMicMuted?: boolean;
+  isSpeaking?: boolean;
+  fullStage?: boolean;
   size?: 'sm' | 'md' | 'lg';
   className?: string;
-  onDiagnostics?: (info: { morphMeshCount: number; mouthValue: number }) => void;
+  mouthMorphIndex?: number | null;
+  blinkMorphIndex?: number | null;
+  testBlinkTrigger?: number;
+  onDiagnostics?: (info: AvatarDiagnostics) => void;
 }
 
 export interface AvatarControllerHandle {

@@ -1,18 +1,36 @@
 """Google Gemini AI conversation provider for MICKEY AI."""
 
 import asyncio
+import logging
+import os
 import re
+import traceback
 from datetime import datetime, timezone
 from uuid import uuid4
 
-import httpx2
+try:
+    import httpx
+
+    _TIMEOUT_ERRORS: tuple[type[BaseException], ...] = (
+        httpx.TimeoutException,
+        asyncio.TimeoutError,
+        TimeoutError,
+    )
+    _NETWORK_ERRORS: tuple[type[BaseException], ...] = (httpx.HTTPError, OSError)
+except ImportError:  # pragma: no cover
+    _TIMEOUT_ERRORS = (asyncio.TimeoutError, TimeoutError)
+    _NETWORK_ERRORS = (OSError,)
+
 from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types
 
-from app.core.config import get_settings
+from app.core.config import get_settings, load_env_files
 from app.schemas.assistant import ChatMessageRequest, ChatMessageResponse
 from app.services.ai.base import AIConversationProvider, AIServiceError
+
+load_env_files()
+logger = logging.getLogger(__name__)
 
 _LANGUAGE_GUIDANCE: dict[str, str] = {
     "auto": (
@@ -118,6 +136,29 @@ def _redact_secret(message: str, secret: str | None) -> str:
 class GeminiAssistantService(AIConversationProvider):
     """Real conversational AI service powered by Google Gemini (`google-genai`)."""
 
+    def __init__(self) -> None:
+        self._client: genai.Client | None = None
+        self._client_api_key: str | None = None
+
+    def _get_client(self, api_key: str) -> genai.Client:
+        if self._client is None or self._client_api_key != api_key:
+            if self._client is not None:
+                try:
+                    self._client.close()
+                except Exception:
+                    pass
+            http_options = (
+                types.HttpOptions(
+                    timeout=20_000,
+                    retry_options=types.HttpRetryOptions(attempts=1),
+                )
+                if hasattr(types, "HttpRetryOptions")
+                else types.HttpOptions(timeout=20_000)
+            )
+            self._client = genai.Client(api_key=api_key, http_options=http_options)
+            self._client_api_key = api_key
+        return self._client
+
     def _build_contents(self, request: ChatMessageRequest) -> list[types.Content]:
         contents: list[types.Content] = []
         # Keep the most recent 24 turns so prompt context stays crisp and fast
@@ -147,25 +188,20 @@ class GeminiAssistantService(AIConversationProvider):
         return contents
 
     def _call_gemini_sync(self, request: ChatMessageRequest, api_key: str, model_name: str) -> str:
-        client = genai.Client(
-            api_key=api_key,
-            http_options=types.HttpOptions(timeout=25_000),
+        client = self._get_client(api_key)
+        config_kwargs: dict[str, object] = {
+            "system_instruction": _build_system_instruction(request.language),
+            "temperature": 0.75,
+            "max_output_tokens": 1024,
+        }
+        if hasattr(types, "ThinkingConfig") and "2.5" in model_name and "pro" not in model_name.lower():
+            config_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
+
+        response = client.models.generate_content(
+            model=model_name,
+            contents=self._build_contents(request),
+            config=types.GenerateContentConfig(**config_kwargs),  # type: ignore[arg-type]
         )
-        try:
-            response = client.models.generate_content(
-                model=model_name,
-                contents=self._build_contents(request),
-                config=types.GenerateContentConfig(
-                    system_instruction=_build_system_instruction(request.language),
-                    temperature=0.75,
-                    max_output_tokens=1024,
-                ),
-            )
-        finally:
-            try:
-                client.close()
-            except Exception:
-                pass
 
         text = (response.text or "").strip()
         if not text:
@@ -178,8 +214,9 @@ class GeminiAssistantService(AIConversationProvider):
         return text
 
     async def generate_reply(self, request: ChatMessageRequest) -> ChatMessageResponse:
+        load_env_files()
         settings = get_settings()
-        api_key = (settings.gemini_api_key or "").strip()
+        api_key = (settings.gemini_api_key or os.getenv("GEMINI_API_KEY") or "").strip()
         model_name = settings.gemini_model.strip() or "gemini-3.5-flash-lite"
 
         if not api_key:
@@ -200,13 +237,15 @@ class GeminiAssistantService(AIConversationProvider):
         except AIServiceError:
             raise
         except genai_errors.APIError as exc:
+            traceback.print_exc()
             raw_msg = _redact_secret(str(exc), api_key)
+            logger.error("Gemini API error (%s): %s", getattr(exc, "code", None), raw_msg)
             lower_msg = raw_msg.lower()
             code = getattr(exc, "code", 502) or 502
 
             if code in (401, 403) or "api_key_invalid" in lower_msg or "api key not valid" in lower_msg:
                 raise AIServiceError(
-                    "Your Gemini API key appears invalid or lacks permission. Please verify GEMINI_API_KEY in backend/.env.",
+                    f"Gemini error: {raw_msg}",
                     status_code=401,
                     error_code="invalid_api_key",
                     retryable=False,
@@ -214,7 +253,7 @@ class GeminiAssistantService(AIConversationProvider):
 
             if code == 429 or "resource_exhausted" in lower_msg or "quota" in lower_msg or "rate limit" in lower_msg:
                 raise AIServiceError(
-                    "Gemini rate limit or quota was reached. Please wait a few seconds and click Retry.",
+                    f"Gemini error: {raw_msg}",
                     status_code=429,
                     error_code="rate_limit",
                     retryable=True,
@@ -222,30 +261,44 @@ class GeminiAssistantService(AIConversationProvider):
 
             if code == 404 or "not_found" in lower_msg or "no longer available" in lower_msg:
                 raise AIServiceError(
-                    f"The configured Gemini model ({model_name}) is unavailable. Check GEMINI_MODEL in backend settings.",
+                    f"Gemini error: {raw_msg}",
                     status_code=502,
                     error_code="model_unavailable",
                     retryable=False,
                 ) from exc
 
             raise AIServiceError(
-                "Gemini returned an unexpected error while replying. Please try again in a moment.",
+                f"Gemini error: {raw_msg}",
                 status_code=502,
                 error_code="gemini_api_error",
                 retryable=True,
             ) from exc
-        except (httpx2.TimeoutException, asyncio.TimeoutError, TimeoutError) as exc:
+        except _TIMEOUT_ERRORS as exc:
+            traceback.print_exc()
+            raw_msg = _redact_secret(str(exc), api_key) or "Request timed out."
             raise AIServiceError(
-                "Gemini took too long to respond. Please check your internet connection and click Retry.",
+                f"Gemini error: {raw_msg}",
                 status_code=504,
                 error_code="network_timeout",
                 retryable=True,
             ) from exc
-        except (httpx2.HTTPError, OSError) as exc:
+        except _NETWORK_ERRORS as exc:
+            traceback.print_exc()
+            raw_msg = _redact_secret(str(exc), api_key) or "Network error."
             raise AIServiceError(
-                "Could not connect to Gemini due to a temporary network issue. Please click Retry.",
+                f"Gemini error: {raw_msg}",
                 status_code=503,
                 error_code="network_error",
+                retryable=True,
+            ) from exc
+        except Exception as exc:
+            traceback.print_exc()
+            raw_msg = _redact_secret(str(exc), api_key)
+            logger.exception("Unexpected Gemini error: %s", raw_msg)
+            raise AIServiceError(
+                f"Gemini error: {raw_msg}",
+                status_code=502,
+                error_code="gemini_unexpected_error",
                 retryable=True,
             ) from exc
 

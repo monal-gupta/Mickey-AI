@@ -5,8 +5,9 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.router import api_router
 from app.api.routes import assistant, interviews
-from app.core.config import get_settings
+from app.core.config import get_settings, load_env_files
 
+load_env_files()
 settings = get_settings()
 
 app = FastAPI(

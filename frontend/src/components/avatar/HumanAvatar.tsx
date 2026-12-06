@@ -13,9 +13,9 @@ const AvatarThreeStage = lazy(() =>
 );
 
 const SIZE_CLASSES: Record<NonNullable<AvatarIntegrationProps['size']>, string> = {
-  sm: 'h-48 w-48 sm:h-52 sm:w-52',
-  md: 'h-60 w-60 sm:h-72 sm:w-72',
-  lg: 'h-64 w-64 sm:h-80 sm:w-80',
+  sm: 'h-60 w-60 sm:h-64 sm:w-64',
+  md: 'h-[360px] w-full max-w-[480px] sm:h-[420px]',
+  lg: 'h-[420px] w-full max-w-[540px] sm:h-[480px]',
 };
 
 /**
@@ -37,8 +37,14 @@ export const HumanAvatar = forwardRef<AvatarControllerHandle, AvatarIntegrationP
       lookTarget = null,
       enableIdleMotion = true,
       subtitleText,
+      isMicMuted = false,
+      isSpeaking,
+      fullStage = false,
       size = 'lg',
       className = '',
+      mouthMorphIndex,
+      blinkMorphIndex,
+      testBlinkTrigger,
       onDiagnostics,
     },
     ref,
@@ -84,6 +90,38 @@ export const HumanAvatar = forwardRef<AvatarControllerHandle, AvatarIntegrationP
       />
     );
 
+    if (fullStage) {
+      return (
+        <div className={`relative h-full w-full ${className}`}>
+          {rendererMode === 'three-stage-preview' ? (
+            <Suspense fallback={portraitFallback}>
+              <AvatarThreeStage
+                state={state}
+                isSpeaking={Boolean(isSpeaking ?? state === 'speaking')}
+                expression={activeExpression}
+                personaMode={personaMode}
+                audioLevel={audioLevel}
+                mouthOpenness={mouthOpenness}
+                lipSyncFrame={activeFrame}
+                lookTarget={lookTarget}
+                enableIdleMotion={enableIdleMotion}
+                showExpandToggle={false}
+                mouthMorphIndex={mouthMorphIndex}
+                blinkMorphIndex={blinkMorphIndex}
+                testBlinkTrigger={testBlinkTrigger}
+                onDiagnostics={onDiagnostics}
+                fallback={portraitFallback}
+              />
+            </Suspense>
+          ) : (
+            <div className="flex h-full w-full items-center justify-center p-6">
+              {portraitFallback}
+            </div>
+          )}
+        </div>
+      );
+    }
+
     return (
       <div className={`flex flex-col items-center gap-3 ${className}`}>
         <div
@@ -94,6 +132,7 @@ export const HumanAvatar = forwardRef<AvatarControllerHandle, AvatarIntegrationP
               <Suspense fallback={portraitFallback}>
                 <AvatarThreeStage
                   state={state}
+                  isSpeaking={Boolean(isSpeaking ?? state === 'speaking')}
                   expression={activeExpression}
                   personaMode={personaMode}
                   audioLevel={audioLevel}
@@ -101,6 +140,9 @@ export const HumanAvatar = forwardRef<AvatarControllerHandle, AvatarIntegrationP
                   lipSyncFrame={activeFrame}
                   lookTarget={lookTarget}
                   enableIdleMotion={enableIdleMotion}
+                  mouthMorphIndex={mouthMorphIndex}
+                  blinkMorphIndex={blinkMorphIndex}
+                  testBlinkTrigger={testBlinkTrigger}
                   onDiagnostics={onDiagnostics}
                   fallback={portraitFallback}
                 />
@@ -111,7 +153,7 @@ export const HumanAvatar = forwardRef<AvatarControllerHandle, AvatarIntegrationP
           </div>
 
           <div className="absolute -bottom-3 left-1/2 -translate-x-1/2 whitespace-nowrap">
-            <AvatarStatusPill state={state} personaMode={personaMode} />
+            <AvatarStatusPill state={state} personaMode={personaMode} isMicMuted={isMicMuted} />
           </div>
         </div>
 

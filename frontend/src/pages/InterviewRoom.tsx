@@ -440,6 +440,7 @@ export function InterviewRoom() {
         <Card tone="cream" className="flex flex-col items-center gap-4 p-6 lg:col-span-5">
           <HumanAvatar
             state={avatarState}
+            isSpeaking={speech.isSpeaking}
             expression={avatarExpression}
             personaMode="interviewer"
             rendererMode={settings.avatarRenderer}

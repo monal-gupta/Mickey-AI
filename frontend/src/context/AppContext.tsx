@@ -126,6 +126,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
           autoSpeakReplies: true,
         }));
       }
+      const migratedCC = window.localStorage.getItem('mickey-ai-cc-default-v1');
+      if (!migratedCC) {
+        window.localStorage.setItem('mickey-ai-cc-default-v1', '1');
+        setSettings((prev) => ({
+          ...prev,
+          showSubtitles: true,
+        }));
+      }
     } catch {
       // Ignore storage restrictions
     }

@@ -54,6 +54,8 @@ export function useConversation() {
   const [isMuted, setIsMuted] = useState(false);
   const [error, setError] = useState<ChatConversationError | null>(null);
   const [lastExpression, setLastExpression] = useState<AvatarExpression>('warm');
+  const [lastUserSpeech, setLastUserSpeech] = useState('');
+  const [isSubtitleFaded, setIsSubtitleFaded] = useState(false);
   const [activeSubtitle, setActiveSubtitle] = useState<string>(() => {
     const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant');
     return lastAssistant?.content ?? createWelcomeMessage(activeLanguage).content;
@@ -66,6 +68,9 @@ export function useConversation() {
 
   const recognition = useSpeechRecognition({
     language: activeLanguage,
+    continuousMode: true,
+    isAvatarSpeaking: speech.status === 'speaking',
+    silenceTimeoutMs: 1300,
     onBeforeStart: () => {
       speech.stop();
     },
@@ -73,6 +78,20 @@ export function useConversation() {
       void sendMessageRef.current(transcript);
     },
   });
+
+  // Echo guard: pause mic when speech starts and resume automatically once speech ends
+  const { pauseForTTS, resumeAfterTTS } = recognition;
+  const prevSpeechStatusRef = useRef(speech.status);
+  useEffect(() => {
+    const prev = prevSpeechStatusRef.current;
+    prevSpeechStatusRef.current = speech.status;
+
+    if (speech.status === 'speaking') {
+      pauseForTTS();
+    } else if (prev === 'speaking' && speech.status === 'idle') {
+      resumeAfterTTS();
+    }
+  }, [pauseForTTS, resumeAfterTTS, speech.status]);
 
   // Update welcome greeting only if user hasn't started chatting yet;
   // mid-conversation language switches preserve existing messages intact.
@@ -104,17 +123,39 @@ export function useConversation() {
         ? lastExpression
         : 'warm';
 
+  const subtitleSource: 'You' | 'Mickey' =
+    recognition.isListening || (isLoading && Boolean(lastUserSpeech)) ? 'You' : 'Mickey';
+
   const displaySubtitle = recognition.isListening
     ? recognition.interimTranscript
-      ? `You: "${recognition.interimTranscript}"`
+      ? recognition.interimTranscript
       : 'Listening for your voice...'
-    : activeSubtitle;
+    : isLoading && lastUserSpeech
+      ? lastUserSpeech
+      : activeSubtitle;
+
+  // Smoothly fade out live subtitles 3 seconds after speech/turn activity finishes
+  useEffect(() => {
+    if (recognition.isListening || isLoading || speech.status === 'speaking') {
+      setIsSubtitleFaded(false);
+      return;
+    }
+
+    setIsSubtitleFaded(false);
+    const fadeTimer = window.setTimeout(() => {
+      setIsSubtitleFaded(true);
+    }, 3000);
+
+    return () => window.clearTimeout(fadeTimer);
+  }, [activeSubtitle, isLoading, recognition.isListening, speech.status]);
 
   const executeAssistantRequest = useCallback(
     async (textToSend: string, priorTurns: ChatMessage[]) => {
       speech.stop();
       setIsLoading(true);
       setError(null);
+      setLastUserSpeech(textToSend);
+      setIsSubtitleFaded(false);
       setActiveSubtitle('Mickey is thinking about your message...');
 
       try {
@@ -154,6 +195,8 @@ export function useConversation() {
             messageId: assistantMessage.id,
             language: result.detectedLanguage ?? activeLanguage,
             rate: settings.speakingRate,
+            onStart: () => recognition.pauseForTTS(),
+            onEnd: () => recognition.resumeAfterTTS(),
           });
         }
 
@@ -310,6 +353,10 @@ export function useConversation() {
     });
   }, [speech]);
 
+  const toggleSubtitles = useCallback(() => {
+    updateSettings({ showSubtitles: !settings.showSubtitles });
+  }, [settings.showSubtitles, updateSettings]);
+
   const setPlaybackRate = useCallback(
     (rate: number) => {
       updateSettings({ speakingRate: rate });
@@ -367,7 +414,11 @@ export function useConversation() {
     lipSyncFrame: speech.lipSyncFrame,
     playback,
     activeSubtitle: displaySubtitle,
+    subtitleSource,
+    isSubtitleFaded,
+    toggleSubtitles,
     isMicListening: recognition.isListening,
+    isHandsFreeActive: recognition.isHandsFreeActive,
     isMicSupported: recognition.isSupported,
     interimTranscript: recognition.interimTranscript,
     micError: recognition.errorMessage,

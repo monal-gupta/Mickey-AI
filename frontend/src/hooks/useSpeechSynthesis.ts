@@ -4,10 +4,10 @@ import type { SpeechPlaybackStatus } from '../types/chat';
 import type { LanguageCode } from '../types/language';
 
 const FEMALE_NAME_HINTS =
-  /\b(heera|neerja|veena|priya|swara|kalpana|lekha|aditi|raveena|kanya|samantha|victoria|karen|zira|aria|jenny|ava|emma|olivia|sonia|libby|natasha|clara|amelie|helena|sabina|female|woman|girl|natural|google)\b/i;
+  /(\b(heera|neerja|veena|priya|swara|kalpana|lekha|aditi|raveena|kanya|samantha|victoria|karen|zira|aria|jenny|ava|emma|olivia|sonia|libby|natasha|clara|amelie|helena|sabina|female|woman|girl)\b|google uk english female|google हिन्दी)/i;
 
 const MALE_NAME_HINTS =
-  /\b(ravi|hemant|prabhat|madhur|david|mark|george|daniel|alex|thomas|richard|male|man|boy|guy|ryan|andrew|christopher)\b/i;
+  /\b(ravi|hemant|prabhat|madhur|david|mark|george|daniel|alex|thomas|richard|male|man|boy|guy|ryan|andrew|christopher|james|william|brian|eric|roger|steffan)\b/i;
 
 const LOCALE_PREFIX_BY_CODE: Record<LanguageCode, string[]> = {
   auto: ['en-in', 'en'],
@@ -24,8 +24,12 @@ const LOCALE_PREFIX_BY_CODE: Record<LanguageCode, string[]> = {
   other: ['en-in', 'en'],
 };
 
+function isExcludedMaleVoice(voice: SpeechSynthesisVoice): boolean {
+  return MALE_NAME_HINTS.test(voice.name);
+}
+
 function isLikelyFemaleVoice(voice: SpeechSynthesisVoice): boolean {
-  if (MALE_NAME_HINTS.test(voice.name) && !FEMALE_NAME_HINTS.test(voice.name)) {
+  if (isExcludedMaleVoice(voice)) {
     return false;
   }
   return FEMALE_NAME_HINTS.test(voice.name);
@@ -59,18 +63,19 @@ export function selectBestVoice(
 
   if (preferredVoiceURI && preferredVoiceURI !== 'auto') {
     const manual = voices.find((v) => v.voiceURI === preferredVoiceURI);
-    if (manual) {
+    if (manual && !isExcludedMaleVoice(manual)) {
       return { voice: manual, notice: null };
     }
   }
 
   const pickFromPrefix = (prefix: string): SpeechSynthesisVoice | null => {
-    const matching = voices.filter((v) => v.lang.toLowerCase().startsWith(prefix));
+    const matching = voices.filter(
+      (v) => v.lang.toLowerCase().startsWith(prefix) && !isExcludedMaleVoice(v),
+    );
     if (matching.length === 0) return null;
     const female = matching.find(isLikelyFemaleVoice);
     if (female) return female;
-    const nonMale = matching.find((v) => !MALE_NAME_HINTS.test(v.name));
-    return nonMale ?? matching[0];
+    return matching[0];
   };
 
   const priorities = LOCALE_PREFIX_BY_CODE[languageCode] ?? ['en-in', 'en'];
@@ -80,11 +85,13 @@ export function selectBestVoice(
     if (chosen) break;
   }
 
-  // Fallback chain to Indian English female -> English female -> browser default
+  // Fallback chain to Indian English female -> English female -> any non-male voice
   if (!chosen) {
     chosen =
       pickFromPrefix('en-in') ??
       pickFromPrefix('en') ??
+      voices.find(isLikelyFemaleVoice) ??
+      voices.find((v) => !isExcludedMaleVoice(v)) ??
       voices.find((v) => v.default) ??
       voices[0];
   }
@@ -113,12 +120,19 @@ export interface SpeechSynthesisController {
   selectedVoice: SpeechSynthesisVoice | null;
   availabilityNotice: string | null;
   status: SpeechPlaybackStatus;
+  isSpeaking: boolean;
   activeMessageId: string | null;
   mouthOpenness: number;
   lipSyncFrame: AvatarLipSyncFrame | null;
   speak: (
     text: string,
-    options?: { messageId?: string | null; language?: LanguageCode; rate?: number },
+    options?: {
+      messageId?: string | null;
+      language?: LanguageCode;
+      rate?: number;
+      onStart?: () => void;
+      onEnd?: () => void;
+    },
   ) => void;
   pause: () => void;
   resume: () => void;
@@ -147,11 +161,48 @@ export function useSpeechSynthesis({
   const [lipSyncFrame, setLipSyncFrame] = useState<AvatarLipSyncFrame | null>(null);
 
   const generationRef = useRef(0);
+  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const unlockedRef = useRef(false);
   const boundaryPulseRef = useRef(0);
+  const boundaryVisemeRef = useRef<'aa' | 'oh' | 'ee' | null>(null);
   const cadenceTimerRef = useRef<number | null>(null);
   const startTimeoutRef = useRef<number | null>(null);
 
-  // Discover real voices installed in the browser/OS
+  // Unlock browser speechSynthesis on first user gesture so async Gemini replies play aloud reliably
+  useEffect(() => {
+    if (!isSupported || typeof window === 'undefined') return;
+
+    const unlockSpeech = () => {
+      if (unlockedRef.current) return;
+      unlockedRef.current = true;
+      try {
+        window.speechSynthesis.resume();
+        if (!window.speechSynthesis.speaking && !window.speechSynthesis.pending) {
+          const primer = new SpeechSynthesisUtterance('');
+          primer.volume = 0;
+          primer.rate = 1;
+          window.speechSynthesis.speak(primer);
+        }
+      } catch {
+        // Ignore gesture unlock errors
+      }
+      window.removeEventListener('pointerdown', unlockSpeech);
+      window.removeEventListener('keydown', unlockSpeech);
+      window.removeEventListener('click', unlockSpeech);
+    };
+
+    window.addEventListener('pointerdown', unlockSpeech, { passive: true });
+    window.addEventListener('keydown', unlockSpeech, { passive: true });
+    window.addEventListener('click', unlockSpeech, { passive: true });
+
+    return () => {
+      window.removeEventListener('pointerdown', unlockSpeech);
+      window.removeEventListener('keydown', unlockSpeech);
+      window.removeEventListener('click', unlockSpeech);
+    };
+  }, [isSupported]);
+
+  // Discover real voices installed in the browser/OS and reload on voiceschanged
   useEffect(() => {
     if (!isSupported) {
       setVoicesLoaded(true);
@@ -161,7 +212,9 @@ export function useSpeechSynthesis({
     const syncVoices = () => {
       const list = window.speechSynthesis.getVoices();
       if (list.length > 0) {
-        const sorted = [...list].sort((a, b) => a.lang.localeCompare(b.lang) || a.name.localeCompare(b.name));
+        const sorted = [...list].sort(
+          (a, b) => a.lang.localeCompare(b.lang) || a.name.localeCompare(b.name),
+        );
         setAvailableVoices(sorted);
         setVoicesLoaded(true);
       }
@@ -171,12 +224,14 @@ export function useSpeechSynthesis({
     window.speechSynthesis.addEventListener('voiceschanged', syncVoices);
 
     // Some browsers expose an empty list synchronously before initial tick
+    const earlyTimer = window.setTimeout(syncVoices, 200);
     const fallbackTimer = window.setTimeout(() => {
       syncVoices();
       setVoicesLoaded(true);
-    }, 600);
+    }, 750);
 
     return () => {
+      window.clearTimeout(earlyTimer);
       window.clearTimeout(fallbackTimer);
       window.speechSynthesis.removeEventListener('voiceschanged', syncVoices);
     };
@@ -225,10 +280,14 @@ export function useSpeechSynthesis({
       const cadence = 0.35 + 0.5 * (0.5 + 0.5 * Math.sin(phase));
       const openness = Math.min(0.95, Math.max(cadence, boundaryPulseRef.current));
       const visemeIdx = Math.floor((phase / 2.2) % visemes.length);
+      const activeViseme =
+        boundaryPulseRef.current > 0.2 && boundaryVisemeRef.current
+          ? boundaryVisemeRef.current
+          : visemes[visemeIdx];
 
       setMouthOpenness(openness);
       setLipSyncFrame({
-        viseme: visemes[visemeIdx],
+        viseme: activeViseme,
         openness,
         timestamp: now,
       });
@@ -251,7 +310,8 @@ export function useSpeechSynthesis({
       window.clearTimeout(startTimeoutRef.current);
       startTimeoutRef.current = null;
     }
-    if (isSupported) {
+    utteranceRef.current = null;
+    if (isSupported && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
       window.speechSynthesis.cancel();
     }
     setStatus('idle');
@@ -265,7 +325,8 @@ export function useSpeechSynthesis({
       if (startTimeoutRef.current !== null) {
         window.clearTimeout(startTimeoutRef.current);
       }
-      if (isSupported) {
+      utteranceRef.current = null;
+      if (isSupported && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
         window.speechSynthesis.cancel();
       }
     };
@@ -274,7 +335,13 @@ export function useSpeechSynthesis({
   const speak = useCallback(
     (
       rawText: string,
-      options?: { messageId?: string | null; language?: LanguageCode; rate?: number },
+      options?: {
+        messageId?: string | null;
+        language?: LanguageCode;
+        rate?: number;
+        onStart?: () => void;
+        onEnd?: () => void;
+      },
     ) => {
       if (!isSupported) return;
       const cleaned = cleanTextForSpeech(rawText);
@@ -285,21 +352,32 @@ export function useSpeechSynthesis({
         window.clearTimeout(startTimeoutRef.current);
       }
 
-      // Immediately enter speaking state so avatar lip animation starts without waiting on Windows onstart latency
+      // Immediately enter speaking state & notify echo guard so mic pauses before audio starts
       setActiveMessageId(options?.messageId ?? null);
       setStatus('speaking');
+      options?.onStart?.();
 
-      window.speechSynthesis.cancel();
+      const needsCancel = window.speechSynthesis.speaking || window.speechSynthesis.pending;
+      if (needsCancel) {
+        window.speechSynthesis.cancel();
+      }
 
       const targetLang = options?.language ?? language;
-      const targetRate = Math.max(0.75, Math.min(1.4, options?.rate ?? rate));
-      const { voice } = selectBestVoice(availableVoices, targetLang, preferredVoiceURI);
+      const targetRate = Math.max(0.75, Math.min(1.4, options?.rate ?? rate ?? 1.0));
+      const freshVoices = window.speechSynthesis.getVoices();
+      const voicePool = freshVoices.length > 0 ? freshVoices : availableVoices;
+      const { voice } = selectBestVoice(voicePool, targetLang, preferredVoiceURI);
 
-      // Brief tick after cancel() avoids Chrome swallowing onstart when replacing speech
-      startTimeoutRef.current = window.setTimeout(() => {
+      // Avoid Chromium/Edge cancel() race condition by delaying speak after cancel (~55ms)
+      const queueDelayMs = needsCancel ? 55 : 0;
+
+      const enqueueUtterance = () => {
         if (generationRef.current !== gen) return;
 
         const utterance = new SpeechSynthesisUtterance(cleaned);
+        // Keep strong ref so Chrome/Edge does not garbage-collect utterance mid-speech
+        utteranceRef.current = utterance;
+
         if (voice) {
           utterance.voice = voice;
           utterance.lang = voice.lang;
@@ -317,8 +395,9 @@ export function useSpeechSynthesis({
           utterance.lang = 'en-IN';
         }
 
+        utterance.volume = 1;
         utterance.rate = targetRate;
-        utterance.pitch = 1.03;
+        utterance.pitch = 1.06;
 
         utterance.onstart = () => {
           if (generationRef.current !== gen) return;
@@ -326,9 +405,20 @@ export function useSpeechSynthesis({
           setActiveMessageId(options?.messageId ?? null);
         };
 
-        utterance.onboundary = () => {
+        utterance.onboundary = (event: SpeechSynthesisEvent) => {
           if (generationRef.current !== gen) return;
-          boundaryPulseRef.current = 0.88;
+          boundaryPulseRef.current = 0.92;
+          const idx = typeof event.charIndex === 'number' ? event.charIndex : 0;
+          const len =
+            typeof event.charLength === 'number' && event.charLength > 0 ? event.charLength : 6;
+          const slice = cleaned.slice(idx, idx + len).toLowerCase();
+          if (/[ou]/.test(slice)) {
+            boundaryVisemeRef.current = 'oh';
+          } else if (/[ei]/.test(slice)) {
+            boundaryVisemeRef.current = 'ee';
+          } else {
+            boundaryVisemeRef.current = 'aa';
+          }
         };
 
         utterance.onpause = () => {
@@ -342,21 +432,37 @@ export function useSpeechSynthesis({
         };
 
         utterance.onend = () => {
+          if (utteranceRef.current === utterance) {
+            utteranceRef.current = null;
+          }
           if (generationRef.current !== gen) return;
           setStatus('idle');
           setActiveMessageId(null);
+          options?.onEnd?.();
         };
 
         utterance.onerror = () => {
+          if (utteranceRef.current === utterance) {
+            utteranceRef.current = null;
+          }
           if (generationRef.current !== gen) return;
           setStatus('idle');
           setActiveMessageId(null);
+          options?.onEnd?.();
         };
 
         setActiveMessageId(options?.messageId ?? null);
         setStatus('speaking');
         window.speechSynthesis.speak(utterance);
-      }, 20);
+        // Kick Chromium/Edge audio queue immediately so speech never stalls silently
+        window.speechSynthesis.resume();
+      };
+
+      if (queueDelayMs > 0) {
+        startTimeoutRef.current = window.setTimeout(enqueueUtterance, queueDelayMs);
+      } else {
+        enqueueUtterance();
+      }
     },
     [availableVoices, isSupported, language, preferredVoiceURI, rate],
   );
@@ -380,6 +486,7 @@ export function useSpeechSynthesis({
     selectedVoice,
     availabilityNotice,
     status,
+    isSpeaking: status === 'speaking',
     activeMessageId,
     mouthOpenness,
     lipSyncFrame,
