@@ -8,8 +8,12 @@ import type {
 } from '../types/interview';
 import type { LanguageCode } from '../types/language';
 
-const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL?.trim() || 'http://127.0.0.1:8000/api/v1';
+const configuredBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim();
+const apiOrigin = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
+
+const API_BASE_URL = configuredBaseUrl
+  ? configuredBaseUrl.replace(/\/+$/, '')
+  : `${apiOrigin}/api/v1`;
 
 export interface BackendHealthStatus {
   reachable: boolean;

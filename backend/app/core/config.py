@@ -47,7 +47,11 @@ class Settings(BaseSettings):
     gemini_model: str = Field(default="gemini-3.5-flash-lite", alias="GEMINI_MODEL")
     database_url: str | None = Field(default=None, alias="DATABASE_URL", repr=False)
     sqlite_db_path: str = Field(
-        default=str(BACKEND_DIR / "mickey_ai.db"),
+        default_factory=lambda: (
+            "/tmp/mickey_ai.db"
+            if os.getenv("VERCEL")
+            else str(BACKEND_DIR / "mickey_ai.db")
+        ),
         alias="SQLITE_DB_PATH",
     )
     ai_provider: str = Field(default="gemini", alias="AI_PROVIDER")
@@ -64,7 +68,14 @@ class Settings(BaseSettings):
     @property
     def cors_origins(self) -> List[str]:
         """Parse comma-separated CORS origins cleanly."""
-        return [origin.strip() for origin in self.cors_origins_raw.split(",") if origin.strip()]
+        origins = [origin.strip() for origin in self.cors_origins_raw.split(",") if origin.strip()]
+        for env_key in ("VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_PROJECT_PRODUCTION_URL"):
+            host = (os.getenv(env_key) or "").strip()
+            if host:
+                url = host if host.startswith(("http://", "https://")) else f"https://{host}"
+                if url not in origins:
+                    origins.append(url)
+        return origins
 
 
 @lru_cache
